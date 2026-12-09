@@ -1,0 +1,32 @@
+name: Manter o site acordado
+
+# O Streamlit grátis desliga o site depois de 12 horas sem visitas.
+# Esta tarefa visita o site a cada 6 horas para ele ficar sempre ligado.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: manter-acordado
+
+jobs:
+  visitar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - run: python manter_acordado.py
+      - name: Guardar a foto da tela se falhar
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: site_falhou
+          path: site_falhou.png
+          if-no-files-found: ignore
