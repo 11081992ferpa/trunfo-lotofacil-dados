@@ -1,8 +1,13 @@
 name: Atualizar concursos
 
 on:
+  # O GitHub atrasa (ou até pula) tarefas agendadas quando está cheio: no dia 08/12 a das 23:30 não rodou.
+  # Por isso há várias tentativas; quando não há concurso novo, a tarefa só confere e não grava nada.
   schedule:
-    - cron: "30 2 * * *"   # 23:30 em Brasília, depois do sorteio: só atualiza
+    - cron: "45 0 * * *"   # 21:45 em Brasília, logo depois do sorteio
+    - cron: "30 2 * * *"   # 23:30 em Brasília
+    - cron: "15 5 * * *"   # 02:15 em Brasília
+    - cron: "0 8 * * *"    # 05:00 em Brasília
     - cron: "0 11 * * *"   # 08:00 em Brasília: atualiza de novo e avisa se o sorteio de ontem não apareceu
   workflow_dispatch: {}
 
