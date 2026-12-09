@@ -18,6 +18,11 @@ pare()  { printf '\n\033[1;31m!! %s\033[0m\n' "$*"; exit 1; }
 
 # ---------- 1. Endereço do site ----------
 IP=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}')
+# Rodando de novo: mantém o domínio que já está no Caddy (ex.: cartafacil.tech)
+if [ -z "${DOMINIO:-}" ] && [ -f /etc/caddy/Caddyfile ]; then
+  ATUAL=$(awk 'NF{print $1; exit}' /etc/caddy/Caddyfile)
+  case "$ATUAL" in *sslip.io|*hstgr.cloud|""|":"*|"{"|"#"*) ;; *) DOMINIO=$ATUAL ;; esac
+fi
 if [ -z "${DOMINIO:-}" ]; then
   NOME=$(hostname -f 2>/dev/null || hostname)
   IPS_DO_NOME=" $( (getent ahostsv4 "$NOME" || true) | awk '{print $1}' | sort -u | tr '\n' ' ') "
@@ -185,6 +190,16 @@ $DOMINIO {
     reverse_proxy 127.0.0.1:8501
 }
 EOF
+PROVISORIO="${IP//./-}.sslip.io"
+if [ "$DOMINIO" != "$PROVISORIO" ] && [[ "$DOMINIO" != *hstgr.cloud ]]; then
+  # domínio próprio: o www e o endereço provisório levam para ele
+  cat >> /etc/caddy/Caddyfile <<EOF
+
+www.$DOMINIO, $PROVISORIO {
+    redir https://$DOMINIO{uri} permanent
+}
+EOF
+fi
 
 timedatectl set-timezone America/Sao_Paulo || true
 systemctl daemon-reload
