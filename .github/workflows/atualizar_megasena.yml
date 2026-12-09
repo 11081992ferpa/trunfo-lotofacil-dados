@@ -1,0 +1,60 @@
+name: Atualizar Mega-Sena
+
+on:
+  # Mesma ideia da Lotofácil: várias tentativas por noite, porque o GitHub às vezes atrasa ou pula
+  # uma tarefa agendada. Quando não há concurso novo, a tarefa só confere e não grava nada.
+  schedule:
+    - cron: "15 1 * * *"   # 22:15 em Brasília, depois do sorteio
+    - cron: "15 3 * * *"   # 00:15 em Brasília
+    - cron: "0 6 * * *"    # 03:00 em Brasília
+    - cron: "30 11 * * *"  # 08:30 em Brasília: atualiza de novo e avisa se faltar sorteio
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: atualizar-megasena
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+
+      - name: Buscar resultados
+        id: buscar
+        run: |
+          if [ "${{ github.event.schedule }}" = "30 11 * * *" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python atualizar_megasena.py --conferir
+          else
+            python atualizar_megasena.py
+          fi
+
+      - name: Gravar no repositório
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain megasena.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add megasena.json
+            git commit -m "Mega-Sena: concursos até o $(python -c 'import json;print(json.load(open("megasena.json"))["ultimo"])')"
+            # a tarefa da Lotofácil também grava aqui; se ela gravou antes, junta e tenta de novo
+            git pull --rebase || true
+            git push
+          fi
+
+      - name: Avisar (abre um aviso no GitHub)
+        if: failure() && steps.buscar.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "${{ github.repository }}" \
+            --title "Concurso da Mega-Sena não encontrado ($(TZ=America/Sao_Paulo date +%d/%m/%Y))" \
+            --body "A atualização automática da Mega-Sena não achou o último sorteio em nenhuma fonte (Caixa, Heroku, ValorFinal). Se teve sorteio, digite as dezenas à mão no site (Mega-Sena > Resumo do Concurso). Se não teve sorteio, pode fechar este aviso. Detalhes: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
