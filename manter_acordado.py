@@ -30,18 +30,22 @@ def main() -> int:
         else:
             print("O site estava acordado.")
 
-        # O app fica dentro de um quadro (iframe); espera ele mostrar o nome do site.
+        # Quando o app termina de abrir, o título da aba vira "Trunfo da Lotofácil ...".
         for tentativa in range(30):  # até ~5 minutos (o site pode estar baixando o banco)
-            for quadro in pagina.frames:
-                try:
-                    if SINAL_DE_PRONTO in quadro.inner_text("body", timeout=2_000):
-                        print("Site aberto e funcionando.")
-                        navegador.close()
-                        return 0
-                except Exception:
-                    pass
+            titulo = pagina.title()
+            if SINAL_DE_PRONTO in titulo:
+                print(f"Site aberto e funcionando: {titulo}")
+                navegador.close()
+                return 0
             pagina.wait_for_timeout(10_000)
 
+        print("Título da aba:", pagina.title())
+        for quadro in pagina.frames:
+            try:
+                texto = quadro.inner_text("body", timeout=2_000)[:300].replace("\n", " | ")
+            except Exception as erro:
+                texto = f"(não li: {erro})"
+            print("Quadro", quadro.url, "->", texto)
         pagina.screenshot(path="site_falhou.png", full_page=True)
         print("O site não terminou de abrir em 5 minutos.")
         navegador.close()
