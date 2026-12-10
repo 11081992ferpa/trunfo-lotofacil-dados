@@ -1,0 +1,65 @@
+name: Atualizar Quina, Lotomania e Dupla Sena
+
+on:
+  # Mesma ideia da Mega-Sena: várias tentativas por noite, porque o GitHub às vezes atrasa ou pula
+  # uma tarefa agendada. Quando não há concurso novo, a tarefa só confere e não grava nada.
+  schedule:
+    - cron: "30 1 * * *"   # 22:30 em Brasília, depois dos sorteios
+    - cron: "30 3 * * *"   # 00:30 em Brasília
+    - cron: "15 6 * * *"   # 03:15 em Brasília
+    - cron: "45 11 * * *"  # 08:45 em Brasília: atualiza de novo e avisa se faltar sorteio
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: atualizar-loterias
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+
+      - name: Buscar resultados
+        id: buscar
+        run: |
+          FALHOU=""
+          for LOT in quina lotomania duplasena; do
+            if [ "${{ github.event.schedule }}" = "45 11 * * *" ]; then
+              python atualizar_loterias.py $LOT --conferir || FALHOU="$FALHOU $LOT"
+            else
+              python atualizar_loterias.py $LOT || FALHOU="$FALHOU $LOT"
+            fi
+          done
+          echo "falhou=$FALHOU" >> "$GITHUB_OUTPUT"
+          if [ -n "$FALHOU" ]; then exit 1; fi
+
+      - name: Gravar no repositório
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain quina.json lotomania.json duplasena.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add quina.json lotomania.json duplasena.json 2>/dev/null || git add -A -- '*.json'
+            git commit -m "Quina, Lotomania e Dupla Sena: concursos novos"
+            # as tarefas da Lotofácil e da Mega também gravam aqui; se elas gravaram antes, junta e tenta de novo
+            git pull --rebase || true
+            git push
+          fi
+
+      - name: Avisar (abre um aviso no GitHub)
+        if: failure() && steps.buscar.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "${{ github.repository }}" \
+            --title "Concurso não encontrado:${{ steps.buscar.outputs.falhou }} ($(TZ=America/Sao_Paulo date +%d/%m/%Y))" \
+            --body "A atualização automática não achou o último sorteio em nenhuma fonte (Caixa, Heroku, ValorFinal) para:${{ steps.buscar.outputs.falhou }}. Se não teve sorteio (feriado), pode fechar este aviso. Detalhes: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
